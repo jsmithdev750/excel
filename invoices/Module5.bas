@@ -92,7 +92,7 @@ Public Sub GenerateVGMJ()
 
         If InStr( _
             1, _
-            wb.Name, _
+            wb.name, _
             "invoice data", _
             vbTextCompare) > 0 Then
 
@@ -153,7 +153,7 @@ Public Sub GenerateVGMJ()
         MsgBox _
             "Cannot find sheet 'VGMJ' in:" & _
             vbCrLf & vbCrLf & _
-            invoiceWB.Name, _
+            invoiceWB.name, _
             vbCritical
 
         Exit Sub
@@ -857,6 +857,8 @@ Private Sub GenerateTradeExcelIfRequired( _
     Dim shortName As String
     Dim exportExcel As Boolean
     Dim includeExchangeID As Boolean
+    Dim includeLots As Boolean
+    Dim lotValues As Variant
     Dim tradeIDs As Object
     Dim createdFile As Boolean
     Dim savedFile As Boolean
@@ -908,7 +910,8 @@ Private Sub GenerateTradeExcelIfRequired( _
         startRow, _
         exportExcel, _
         shortName, _
-        includeExchangeID) Then
+        includeExchangeID, _
+        includeLots) Then
 
         Exit Sub
 
@@ -985,6 +988,8 @@ Private Sub GenerateTradeExcelIfRequired( _
         Set tradeIDs = GetThemeTradeIDs(wsData, startRow, endRow)
     End If
 
+    If includeLots Then lotValues = GetInvoiceLotValues(wsData, startRow, endRow)
+
     FileCopy _
         templatePath, _
         newFile
@@ -1005,7 +1010,7 @@ Private Sub GenerateTradeExcelIfRequired( _
     Set exportWS = _
         exportWB.Worksheets(1)
 
-    exportWS.Name = _
+    exportWS.name = _
         GetSafeSheetName( _
             tradeSheetName, _
             exportWB, _
@@ -1018,6 +1023,14 @@ Private Sub GenerateTradeExcelIfRequired( _
         endRow, _
         includeExchangeID, _
         tradeIDs
+
+    If includeLots Then
+        If includeExchangeID Then
+            AppendInvoiceLots exportWS, lotValues, 21
+        Else
+            AppendInvoiceLots exportWS, lotValues, 20
+        End If
+    End If
 
     exportWB.Save
     savedFile = True
@@ -1148,7 +1161,7 @@ Private Function SheetNameExists( _
         If Not ws Is currentSheet Then
 
             If StrComp( _
-                ws.Name, _
+                ws.name, _
                 sheetName, _
                 vbTextCompare) = 0 Then
 
@@ -1176,7 +1189,8 @@ Private Function GetTradeClientSetting( _
     ByVal startRow As Long, _
     ByRef exportExcel As Boolean, _
     ByRef shortName As String, _
-    ByRef includeExchangeID As Boolean) As Boolean
+    ByRef includeExchangeID As Boolean, _
+    ByRef includeLots As Boolean) As Boolean
 
     Dim r As Long
     Dim lastRow As Long
@@ -1186,6 +1200,7 @@ Private Function GetTradeClientSetting( _
 
     exportExcel = False
     includeExchangeID = False
+    includeLots = False
     shortName = ""
 
     GetTradeClientSetting = False
@@ -1232,6 +1247,8 @@ Private Function GetTradeClientSetting( _
                 includeExchangeID = _
                     IsSettingTrue(ws.Cells(r, "G").Value)
 
+                includeLots = InvoiceLotsFlag(ws.Cells(r, "H").Value2)
+
                 GetTradeClientSetting = True
 
                 Exit Function
@@ -1270,6 +1287,8 @@ Private Function GetTradeClientSetting( _
 
                 includeExchangeID = _
                     IsSettingTrue(ws.Cells(r, "G").Value)
+
+                includeLots = InvoiceLotsFlag(ws.Cells(r, "H").Value2)
 
                 GetTradeClientSetting = True
 
@@ -1781,7 +1800,7 @@ Private Sub PopulateVGMJSheet( _
 
     isJapanese = _
         (StrComp( _
-            ws.Name, _
+            ws.name, _
             "Japanese", _
             vbTextCompare) = 0)
 
@@ -1979,7 +1998,7 @@ Private Sub PopulateVGMJSheet( _
 
             MsgBox _
                 "Cannot find the Japanese payment due date field " & _
-                "in sheet '" & ws.Name & "'.", _
+                "in sheet '" & ws.name & "'.", _
                 vbExclamation
 
         End If
@@ -2037,7 +2056,7 @@ Private Sub PopulateVGMJSheet( _
             "Cannot find '" & _
             fileRefHeader & _
             "' header in sheet '" & _
-            ws.Name & _
+            ws.name & _
             "'.", _
             vbCritical
 
@@ -2631,7 +2650,7 @@ Private Function GetThemeTradeIDs( _
     On Error GoTo 0
     If wsDeals Is Nothing Then
         Err.Raise vbObjectError + 4100, , _
-            "Cannot find Deals in " & wsData.Parent.Name
+            "Cannot find Deals in " & wsData.Parent.name
     End If
 
     If StrComp(Trim(CStr(wsDeals.Range("A1").Value2)), _
@@ -2787,12 +2806,12 @@ Private Sub KeepVGMJInvoiceSheets(ByVal wb As Workbook, _
     On Error GoTo Failed
     Application.DisplayAlerts = False
     For i = wb.Sheets.Count To 1 Step -1
-        If wb.Sheets(i).Name <> englishWS.Name And _
-           wb.Sheets(i).Name <> japaneseWS.Name Then
+        If wb.Sheets(i).name <> englishWS.name And _
+           wb.Sheets(i).name <> japaneseWS.name Then
             wb.Sheets(i).Delete
         End If
     Next i
-    If englishWS.Name <> "English" Then englishWS.Name = "English"
+    If englishWS.name <> "English" Then englishWS.name = "English"
     Application.DisplayAlerts = oldAlerts
     Exit Sub
 Failed:
@@ -2810,4 +2829,16 @@ Private Function VGMJSheetPresent(ByVal wb As Workbook, _
     On Error GoTo 0
     VGMJSheetPresent = Not ws Is Nothing
 End Function
+Public Sub ExportVGMJTradeOnly(ByVal wsClientSetting As Worksheet, _
+    ByVal clientName As String, ByVal invoiceRef As String, _
+    ByVal wsData As Worksheet, ByVal startRow As Long, ByVal endRow As Long)
 
+    Dim outputFolder As String
+
+    outputFolder = GetVGMJOutputFolder()
+
+    If outputFolder = "" Then Exit Sub
+
+    GenerateTradeExcelIfRequired wsClientSetting, clientName, invoiceRef, wsData, startRow, endRow, outputFolder
+
+End Sub

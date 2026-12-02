@@ -1,4 +1,3 @@
-Attribute VB_Name = "Module4"
 Option Explicit
 
 Public Sub GenerateNonGST()
@@ -53,7 +52,7 @@ Public Sub GenerateNonGST()
 
     For Each wb In Application.Workbooks
 
-        If InStr(1, LCase(wb.Name), "vgm invoice system", vbTextCompare) > 0 Then
+        If InStr(1, LCase(wb.name), "vgm invoice system", vbTextCompare) > 0 Then
 
             Set gstWB = wb
             foundOpen = True
@@ -85,7 +84,7 @@ Public Sub GenerateNonGST()
 
         MsgBox _
             "Cannot find sheet '" & wsSettings.Range("B9").Value & _
-            "' in " & gstWB.Name, _
+            "' in " & gstWB.name, _
             vbCritical
 
         Exit Sub
@@ -149,7 +148,7 @@ Public Sub GenerateNonGST()
     
     For Each ws In gstWB.Worksheets
     
-        wsName = LCase(ws.Name)
+        wsName = LCase(ws.name)
     
         If _
             InStr(wsName, LCase(monthLong & " " & yearLong)) > 0 _
@@ -161,7 +160,7 @@ Public Sub GenerateNonGST()
     
             Set SelectedSheet = ws
     
-            frmSelectSheet.cboSheets.AddItem ws.Name
+            frmSelectSheet.cboSheets.AddItem ws.name
     
         End If
     
@@ -180,7 +179,7 @@ Public Sub GenerateNonGST()
     'Only one sheet found - use it automatically
     If matchCount = 1 Then
     
-        MsgBox "Using worksheet:" & vbCrLf & SelectedSheet.Name, vbInformation
+        MsgBox "Using worksheet:" & vbCrLf & SelectedSheet.name, vbInformation
     
     Else
     
@@ -191,7 +190,7 @@ Public Sub GenerateNonGST()
     
         Set SelectedSheet = gstWB.Worksheets(frmSelectSheet.SelectedSheet)
     
-        MsgBox "Using worksheet:" & vbCrLf & SelectedSheet.Name, vbInformation
+        MsgBox "Using worksheet:" & vbCrLf & SelectedSheet.name, vbInformation
     
     End If
     
@@ -329,6 +328,7 @@ ContinueLoop:
     Loop
 
 End Sub
+
 Private Sub FillNonGSTTemplate( _
     ByVal gstWB As Workbook, _
     ByVal wsMap As Worksheet, _
@@ -348,77 +348,77 @@ Private Sub FillNonGSTTemplate( _
     Dim totalCell As Range
     Dim totalRow As Long
     Dim tradeCount As Long
-    
+
     Dim wsClientSetting As Worksheet
     Dim invoiceSplitType As String
     Dim minAmount As Double
+    Dim maxCapAmount As Double
+    Dim totalAmount As Double
 
     Dim foundClient As Boolean
     Dim lastClientRow As Long
-    
+    Dim templateStartRow As Long
+
     Dim gstCell As Range
     Dim totalDueCell As Range
 
-    '==============================
-    'Find template sheet
-    '==============================
-    Dim templateStartRow As Long
-    
+    '========================================
+    ' FIND NON-GST TEMPLATE
+    '========================================
+
     foundClient = False
     templateSheetName = ""
-    
-    mapLastRow = wsMap.Cells(wsMap.Rows.Count, "A").End(xlUp).Row
-    
-    '----------------------------------------
-    'Find where the Non-GST template section starts
-    '----------------------------------------
+
+    mapLastRow = wsMap.Cells( _
+        wsMap.Rows.Count, "A").End(xlUp).Row
+
     templateStartRow = 0
-    
+
     For r = 1 To mapLastRow
-    
+
         If InStr(1, _
-                 wsMap.Cells(r, "A").Value, _
-                 "VGM Invoice System", _
-                 vbTextCompare) > 0 Then
-    
+            wsMap.Cells(r, "A").Value, _
+            "VGM Invoice System", _
+            vbTextCompare) > 0 Then
+
             templateStartRow = r + 1
             Exit For
-    
+
         End If
-    
+
     Next r
-    
+
     If templateStartRow = 0 Then
-    
-        MsgBox "Cannot locate the Non-GST template section.", vbCritical
+
+        MsgBox "Cannot locate the Non-GST template section.", _
+               vbCritical
         Exit Sub
 
-End If
-    
-    '----------------------------------------
-    'Search ONLY the Non-GST template section
-    '----------------------------------------
+    End If
+
+    '========================================
+    ' FIND CLIENT TEMPLATE
+    '========================================
+
     For r = templateStartRow To mapLastRow
-    
-        If StrComp(Trim(wsMap.Cells(r, "B").Value), _
-                   Trim(clientName), _
-                   vbTextCompare) = 0 Then
-    
+
+        If StrComp( _
+            Trim(wsMap.Cells(r, "B").Value), _
+            Trim(clientName), _
+            vbTextCompare) = 0 Then
+
             foundClient = True
-            templateSheetName = Trim(wsMap.Cells(r, "A").Value)
+            templateSheetName = Trim( _
+                wsMap.Cells(r, "A").Value)
+
             Exit For
-    
+
         End If
-    
+
     Next r
-    
-    '----------------------------------------
-    'Use default template if no mapping exists
-    '----------------------------------------
+
     If templateSheetName = "" Then
-    
         templateSheetName = "Template - Energy"
-    
     End If
 
     On Error Resume Next
@@ -427,14 +427,16 @@ End If
 
     If wsTemplate Is Nothing Then Exit Sub
 
-    '==============================
-    'Invoice Number
-    '==============================
+    '========================================
+    ' INVOICE NUMBER
+    '========================================
+
     wsTemplate.Range("Q2").Value = invoiceRef
 
-    '==============================
-    'Locate Total
-    '==============================
+    '========================================
+    ' LOCATE TOTAL ROW
+    '========================================
+
     Set totalCell = wsTemplate.Cells.Find( _
         What:="Total", _
         LookIn:=xlValues, _
@@ -444,109 +446,192 @@ End If
 
     totalRow = totalCell.Row
 
-    '==============================
-    'Delete existing trade rows
-    '==============================
+    '========================================
+    ' DELETE OLD TRADE ROWS
+    '========================================
+
     If totalRow > 8 Then
         wsTemplate.Rows("8:" & totalRow - 1).Delete
     End If
 
     tradeCount = endRow - startRow + 1
 
-    '==============================
-    'Copy and INSERT copied cells
-    '(Keeps formatting from source)
-    '==============================
-    wsData.Range("A" & startRow & ":S" & endRow).Copy
+    '========================================
+    ' COPY NEW TRADE ROWS
+    '========================================
+
+    wsData.Range( _
+        "A" & startRow & ":S" & endRow).Copy
 
     wsTemplate.Range("A8").Insert Shift:=xlDown
 
     Application.CutCopyMode = False
 
-    '==============================
-    'Find Total again
-    '==============================
+    '========================================
+    ' LOCATE TOTAL AGAIN
+    '========================================
+
     Set totalCell = wsTemplate.Cells.Find( _
         What:="Total", _
         LookIn:=xlValues, _
         LookAt:=xlWhole)
-        
-    
-    Set wsClientSetting = ThisWorkbook.Worksheets("Client Setting")
-    lastClientRow = clientSettingWS.Cells(wsClientSetting.Rows.Count, "A").End(xlUp).Row
-    invoiceSplitType = GetSplitType(wsData.Cells(startRow, "C").Value)
-    
+
+    '========================================
+    ' READ CLIENT SETTING
+    '
+    ' A = Client Name
+    ' D = Minimum Amount
+    ' E = Split Type
+    ' F = Maximum Cap Amount
+    '========================================
+
+    Set wsClientSetting = ThisWorkbook.Worksheets( _
+        "Client Setting")
+
+    lastClientRow = wsClientSetting.Cells( _
+        wsClientSetting.Rows.Count, "A").End(xlUp).Row
+
+    invoiceSplitType = GetSplitType( _
+        wsData.Cells(startRow, "C").Value)
+
+    minAmount = 0
+    maxCapAmount = 0
+
     For r = 2 To lastClientRow
-    
-        If StrComp(Trim(wsClientSetting.Cells(r, "A").Value), _
-                   Trim(clientName), vbTextCompare) = 0 Then
-    
-            If UCase(Trim(wsClientSetting.Cells(r, "E").Value)) = invoiceSplitType Then
-    
-                If IsNumeric(wsClientSetting.Cells(r, "D").Value) Then
-                    minAmount = wsClientSetting.Cells(r, "D").Value
+
+        If StrComp( _
+            Trim(wsClientSetting.Cells(r, "A").Value), _
+            Trim(clientName), _
+            vbTextCompare) = 0 Then
+
+            If UCase(Trim( _
+                wsClientSetting.Cells(r, "E").Value)) = _
+                invoiceSplitType Then
+
+                ' Minimum amount - Column D
+                If IsNumeric( _
+                    wsClientSetting.Cells(r, "D").Value) Then
+
+                    minAmount = CDbl( _
+                        wsClientSetting.Cells(r, "D").Value)
+
                 End If
-    
-                Exit For
-    
-            ElseIf Trim(wsClientSetting.Cells(r, "E").Value) = "" Then
-    
-                If IsNumeric(wsClientSetting.Cells(r, "D").Value) Then
-                    minAmount = wsClientSetting.Cells(r, "D").Value
+
+                ' Maximum cap - Column F
+                If IsNumeric( _
+                    wsClientSetting.Cells(r, "F").Value) Then
+
+                    maxCapAmount = CDbl( _
+                        wsClientSetting.Cells(r, "F").Value)
+
                 End If
-    
+
                 Exit For
-    
+
+            ElseIf Trim( _
+                wsClientSetting.Cells(r, "E").Value) = "" Then
+
+                ' Minimum amount - Column D
+                If IsNumeric( _
+                    wsClientSetting.Cells(r, "D").Value) Then
+
+                    minAmount = CDbl( _
+                        wsClientSetting.Cells(r, "D").Value)
+
+                End If
+
+                ' Maximum cap - Column F
+                If IsNumeric( _
+                    wsClientSetting.Cells(r, "F").Value) Then
+
+                    maxCapAmount = CDbl( _
+                        wsClientSetting.Cells(r, "F").Value)
+
+                End If
+
+                Exit For
+
             End If
-    
+
         End If
-    
+
     Next r
-    
-    ' TOTAL/SUM
-    Dim totalAmount As Double
-    
+
+    '========================================
+    ' CALCULATE ORIGINAL TOTAL
+    '========================================
+
     totalAmount = Application.WorksheetFunction.Sum( _
         wsData.Range("S" & startRow & ":S" & endRow))
-        
+
+    '========================================
+    ' APPLY MINIMUM AND MAXIMUM
+    '
+    ' RULES:
+    '
+    ' 1. Apply minimum amount if configured
+    ' 2. Apply maximum cap if configured
+    ' 3. Blank / 0 cap = No cap
+    ' 4. Maximum cap overrides minimum
+    '========================================
+
     If Not totalCell Is Nothing Then
 
         With totalCell.Offset(0, 4)
-        
-            If minAmount > 0 And totalAmount < minAmount Then
+
+            If maxCapAmount > 0 And _
+               (totalAmount > maxCapAmount Or _
+                minAmount > maxCapAmount) Then
+
+                ' Maximum cap reached
+                .Value = maxCapAmount
+
+            ElseIf minAmount > 0 And _
+                   totalAmount < minAmount Then
+
+                ' Minimum amount applies
                 .Value = minAmount
+
             Else
-                .Formula = "=SUM(S8:S" & tradeCount + 7 & ")"
+
+                ' Normal sum formula
+                .Formula = "=SUM(S8:S" & _
+                    (tradeCount + 7) & ")"
+
             End If
-        
+
         End With
 
     End If
-    
-    '==============================
-    'Total Amount Due
-    '==============================
+
+    '========================================
+    ' TOTAL AMOUNT DUE
+    '========================================
+
     Set gstCell = wsTemplate.Cells.Find( _
         What:="GST", _
         LookIn:=xlValues, _
         LookAt:=xlWhole)
-    
+
     Set totalDueCell = wsTemplate.Cells.Find( _
         What:="Total Amount Due", _
         LookIn:=xlValues, _
         LookAt:=xlWhole)
-    
+
     If Not totalCell Is Nothing _
        And Not gstCell Is Nothing _
        And Not totalDueCell Is Nothing Then
-    
-        totalDueCell.Offset(0, 4).Formula = _
-            "=" & totalCell.Offset(0, 4).Address(False, False) & _
-            "+" & gstCell.Offset(0, 4).Address(False, False)
 
-End If
+        totalDueCell.Offset(0, 4).Formula = _
+            "=" & totalCell.Offset(0, 4).Address( _
+                False, False) & _
+            "+" & gstCell.Offset(0, 4).Address( _
+                False, False)
+
+    End If
 
 End Sub
+
 Private Function GetInvoiceOutputFolder() As String
 
     Dim wsSettings As Worksheet
@@ -632,6 +717,12 @@ Private Sub GenerateExcelExport( _
     Dim r As Long
     Dim lastClientRow As Long
 
+    Dim includeLots As Boolean
+    Dim lotValues As Variant
+    Dim createdLotsFile As Boolean
+    Dim savedLotsFile As Boolean
+    Dim lotsErrNumber As Long
+    Dim lotsErrText As String
     Dim exportExcel As Boolean
     Dim shortName As String
     Dim splitType As String
@@ -654,6 +745,7 @@ Private Sub GenerateExcelExport( _
     On Error GoTo ErrorHandler
 
     Set settingsWS = ThisWorkbook.Worksheets("Settings")
+    invoiceSplitType = GetSplitType(CStr(wsData.Cells(startRow, "C").Value))
 
     '==============================
     'Find client setting
@@ -670,12 +762,14 @@ Private Sub GenerateExcelExport( _
             If UCase(Trim(clientSettingWS.Cells(r, "E").Value)) = invoiceSplitType Then
     
                 exportExcel = (clientSettingWS.Cells(r, "B").Value = True)
+                includeLots = InvoiceLotsFlag(clientSettingWS.Cells(r, "H").Value2)
                 shortName = Trim(clientSettingWS.Cells(r, "C").Value)
                 Exit For
                 
             ElseIf Trim(clientSettingWS.Cells(r, "E").Value) = "" Then
                  'Normal client (no split configured)
                 exportExcel = (clientSettingWS.Cells(r, "B").Value = True)
+                includeLots = InvoiceLotsFlag(clientSettingWS.Cells(r, "H").Value2)
                 shortName = Trim(clientSettingWS.Cells(r, "C").Value)
                 Exit For
 
@@ -732,7 +826,9 @@ Private Sub GenerateExcelExport( _
     '==============================
     'Copy template
     '==============================
+    If includeLots Then lotValues = GetInvoiceLotValues(wsData, startRow, endRow)
     FileCopy templatePath, newFile
+    createdLotsFile = includeLots
 
     '==============================
     'Open copied workbook
@@ -747,7 +843,7 @@ Private Sub GenerateExcelExport( _
     sheetName = Format(settingsWS.Range("B2").Value, "mmmm yyyy")
 
     On Error Resume Next
-    exportWS.Name = sheetName
+    exportWS.name = sheetName
     Err.Clear
     On Error GoTo ErrorHandler
 
@@ -764,6 +860,8 @@ Private Sub GenerateExcelExport( _
     exportWS.Range("A2:S" & rowCount + 1).Value = _
         wsData.Range("A" & startRow & ":S" & endRow).Value
 
+    If includeLots Then AppendInvoiceLots exportWS, lotValues, 20
+
     '==============================
     'Ensure calculations are complete
     '==============================
@@ -777,6 +875,7 @@ Private Sub GenerateExcelExport( _
     'Save
     '==============================
     exportWB.Save
+    savedLotsFile = includeLots
     exportWB.Close SaveChanges:=False
     Set exportWB = Nothing
 
@@ -793,6 +892,8 @@ CleanExit:
 
 ErrorHandler:
 
+    lotsErrNumber = Err.Number
+    lotsErrText = Err.description
     On Error Resume Next
 
     If Not exportWB Is Nothing Then
@@ -800,12 +901,14 @@ ErrorHandler:
         Set exportWB = Nothing
     End If
 
+    If createdLotsFile And Not savedLotsFile Then Kill newFile
+
     MsgBox _
         "GenerateExcelExport failed." & vbCrLf & vbCrLf & _
         "Client : " & clientName & vbCrLf & _
         "Invoice : " & invoiceRef & vbCrLf & vbCrLf & _
-        "Error " & Err.Number & vbCrLf & _
-        Err.Description, _
+        "Error " & lotsErrNumber & vbCrLf & _
+        lotsErrText, _
         vbCritical
 
     Resume CleanExit
@@ -967,5 +1070,13 @@ Private Function GetSplitType(ByVal product As String) As String
     End If
 
 End Function
+Public Sub ExportNonGSTTradeOnly(ByVal wsClientSetting As Worksheet, _
+    ByVal clientName As String, ByVal invoiceRef As String, _
+    ByVal wsData As Worksheet, ByVal startRow As Long, ByVal endRow As Long)
 
+    If IsGSTClient(wsClientSetting, clientName) Then Exit Sub
+
+    GenerateExcelExport wsClientSetting, clientName, invoiceRef, wsData, startRow, endRow
+
+End Sub
 

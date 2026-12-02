@@ -1,4 +1,3 @@
-Attribute VB_Name = "Module3"
 Option Explicit
 
 Public Sub GenerateGST()
@@ -29,14 +28,14 @@ Public Sub GenerateGST()
     '==========================
     'Read settings
     '==========================
-    If Not IsDate(wsSettings.Range("B2").value) Then
+    If Not IsDate(wsSettings.Range("B2").Value) Then
 
         MsgBox "Invalid invoice date in Settings!B2.", vbCritical
         Exit Sub
 
     End If
 
-    invoiceDate = wsSettings.Range("B2").value
+    invoiceDate = wsSettings.Range("B2").Value
 
     
     
@@ -53,7 +52,7 @@ Public Sub GenerateGST()
 
     For Each wb In Application.Workbooks
 
-        If InStr(1, LCase(wb.Name), "vgm invoice gst", vbTextCompare) > 0 Then
+        If InStr(1, LCase(wb.name), "vgm invoice gst", vbTextCompare) > 0 Then
 
             Set gstWB = wb
             foundOpen = True
@@ -78,29 +77,29 @@ Public Sub GenerateGST()
     'Read GST settings sheet
     '==========================
     On Error Resume Next
-    Set gstSettingsWS = gstWB.Worksheets(wsSettings.Range("B8").value)
+    Set gstSettingsWS = gstWB.Worksheets(wsSettings.Range("B8").Value)
     On Error GoTo 0
 
     If gstSettingsWS Is Nothing Then
 
         MsgBox _
-            "Cannot find sheet '" & wsSettings.Range("B8").value & _
-            "' in " & gstWB.Name, _
+            "Cannot find sheet '" & wsSettings.Range("B8").Value & _
+            "' in " & gstWB.name, _
             vbCritical
 
         Exit Sub
 
     End If
 
-    exchangeRate = gstSettingsWS.Range("B2").value
-    gstInvoiceDate = gstSettingsWS.Range("D2").value
+    exchangeRate = gstSettingsWS.Range("B2").Value
+    gstInvoiceDate = gstSettingsWS.Range("D2").Value
     
     '==========================
     'Sync invoice date
     '==========================
     If CDate(gstInvoiceDate) <> CDate(invoiceDate) Then
     
-        gstSettingsWS.Range("I2").value = invoiceDate
+        gstSettingsWS.Range("I2").Value = invoiceDate
     
         gstInvoiceDate = invoiceDate
     
@@ -144,7 +143,7 @@ Public Sub GenerateGST()
     
     For Each ws In gstWB.Worksheets
     
-        wsName = LCase(ws.Name)
+        wsName = LCase(ws.name)
     
         If _
             InStr(wsName, LCase(monthLong & " " & yearLong)) > 0 _
@@ -156,7 +155,7 @@ Public Sub GenerateGST()
     
             Set SelectedSheet = ws
     
-            frmSelectSheet.cboSheets.AddItem ws.Name
+            frmSelectSheet.cboSheets.AddItem ws.name
     
         End If
     
@@ -175,7 +174,7 @@ Public Sub GenerateGST()
     'Only one sheet found - use it automatically
     If matchCount = 1 Then
     
-        MsgBox "Using worksheet:" & vbCrLf & SelectedSheet.Name, vbInformation
+        MsgBox "Using worksheet:" & vbCrLf & SelectedSheet.name, vbInformation
     
     Else
     
@@ -186,7 +185,7 @@ Public Sub GenerateGST()
     
         Set SelectedSheet = gstWB.Worksheets(frmSelectSheet.SelectedSheet)
     
-        MsgBox "Using worksheet:" & vbCrLf & SelectedSheet.Name, vbInformation
+        MsgBox "Using worksheet:" & vbCrLf & SelectedSheet.name, vbInformation
     
     End If
     
@@ -239,10 +238,10 @@ Private Sub ProcessGSTInvoices( _
 
     Do While r <= lastRow
 
-        If Trim(wsData.Cells(r, "AH").value) <> "" Then
+        If Trim(wsData.Cells(r, "AH").Value) <> "" Then
 
-            invoiceRef = wsData.Cells(r, "AH").value
-            clientName = wsData.Cells(r, "T").value
+            invoiceRef = wsData.Cells(r, "AH").Value
+            clientName = wsData.Cells(r, "T").Value
 
             startRow = r
 
@@ -250,9 +249,9 @@ Private Sub ProcessGSTInvoices( _
 
             Do While endRow < lastRow
 
-                If Trim(wsData.Cells(endRow + 1, "AH").value) <> "" Then Exit Do
+                If Trim(wsData.Cells(endRow + 1, "AH").Value) <> "" Then Exit Do
 
-                If wsData.Cells(endRow + 1, "T").value <> clientName Then Exit Do
+                If wsData.Cells(endRow + 1, "T").Value <> clientName Then Exit Do
 
                 endRow = endRow + 1
 
@@ -308,86 +307,320 @@ Private Sub FillGSTTemplate( _
     Dim wsTemplate As Worksheet
 
     Dim totalCell As Range
+    Dim nextTotalCell As Range
+    Dim firstTotalAddress As String
+
     Dim totalRow As Long
     Dim tradeCount As Long
-    
 
-    '==============================
-    'Find template sheet
-    '==============================
-    mapLastRow = wsMap.Cells(wsMap.Rows.Count, "B").End(xlUp).Row
+    Dim totalCount As Long
+    Dim totalIndex As Long
+
+    Dim mapClient As String
+    Dim currentClient As String
+
+
+    '====================================================
+    ' FIND TEMPLATE SHEET + TOTAL COUNT
+    '====================================================
+
+    mapLastRow = _
+        wsMap.Cells( _
+            wsMap.Rows.Count, _
+            "B").End(xlUp).Row
+
+    templateSheetName = ""
+    totalCount = 1
+
+    currentClient = _
+        NormalizeClientName(clientName)
+
 
     For r = 2 To mapLastRow
 
-        If StrComp(Trim(wsMap.Cells(r, "B").value), Trim(clientName), vbTextCompare) = 0 Then
+        mapClient = _
+            NormalizeClientName( _
+                CStr(wsMap.Cells(r, "B").Value))
 
-            templateSheetName = wsMap.Cells(r, "A").value
+        If StrComp( _
+            mapClient, _
+            currentClient, _
+            vbTextCompare) = 0 Then
+
+            'Column A = template sheet
+            templateSheetName = _
+                Trim(CStr( _
+                    wsMap.Cells(r, "A").Value))
+
+            'Column C = Total Count
+            If IsNumeric( _
+                wsMap.Cells(r, "C").Value) Then
+
+                totalCount = _
+                    CLng( _
+                        wsMap.Cells(r, "C").Value)
+
+                If totalCount < 1 Then
+                    totalCount = 1
+                End If
+
+            End If
+
             Exit For
 
         End If
 
     Next r
 
-    If templateSheetName = "" Then Exit Sub
+
+    '====================================================
+    ' TEMPLATE MAPPING NOT FOUND
+    '====================================================
+
+   If templateSheetName = "" Then
+
+    '    MsgBox _
+     '       "Cannot find GST mapping for client:" & _
+      '      vbCrLf & vbCrLf & _
+       '     clientName, _
+        '    vbCritical
+
+        Exit Sub
+
+    End If
+
+
+    '====================================================
+    ' FIND TEMPLATE WORKSHEET
+    '====================================================
+
+    Set wsTemplate = Nothing
 
     On Error Resume Next
-    Set wsTemplate = gstWB.Worksheets(templateSheetName)
+
+    Set wsTemplate = _
+        gstWB.Worksheets(templateSheetName)
+
     On Error GoTo 0
 
-    If wsTemplate Is Nothing Then Exit Sub
 
-    '==============================
-    'Invoice Number
-    '==============================
-    wsTemplate.Range("Q2").value = invoiceRef
+    If wsTemplate Is Nothing Then
 
-    '==============================
-    'Locate Total before GST
-    '==============================
-    Set totalCell = wsTemplate.Cells.Find( _
-        What:="Total before GST", _
-        LookIn:=xlValues, _
-        LookAt:=xlWhole)
+        'MsgBox _
+         '   "Cannot find GST template sheet:" & _
+          '  vbCrLf & vbCrLf & _
+           ' templateSheetName, _
+            'vbCritical
 
-    If totalCell Is Nothing Then Exit Sub
+        Exit Sub
+
+    End If
+
+
+    '====================================================
+    ' INVOICE NUMBER
+    '====================================================
+
+    wsTemplate.Range("Q2").Value = invoiceRef
+
+
+    '====================================================
+    ' FIND FIRST / EARLIEST TOTAL BEFORE GST
+    '
+    ' After bottom-right means Find wraps back to A1,
+    ' therefore xlNext returns the earliest matching row.
+    '
+    ' NO large loops.
+    '====================================================
+
+    Set totalCell = Nothing
+
+    Set totalCell = _
+        wsTemplate.Cells.Find( _
+            What:="Total before GST", _
+            After:=wsTemplate.Cells( _
+                wsTemplate.Rows.Count, _
+                wsTemplate.Columns.Count), _
+            LookIn:=xlValues, _
+            LookAt:=xlWhole, _
+            SearchOrder:=xlByRows, _
+            SearchDirection:=xlNext, _
+            MatchCase:=False)
+
+
+    If totalCell Is Nothing Then
+
+        MsgBox _
+            "Cannot find 'Total before GST' in:" & _
+            vbCrLf & vbCrLf & _
+            wsTemplate.name, _
+            vbCritical
+
+        Exit Sub
+
+    End If
+
 
     totalRow = totalCell.Row
 
-    '==============================
-    'Delete existing trade rows
-    '==============================
+
+    '====================================================
+    ' DELETE OLD TRADE ROWS
+    '
+    ' Example:
+    '
+    ' First Total = row 12
+    '
+    ' Delete rows 8:11
+    '
+    ' If Balyasny has another Total later,
+    ' that second Total is NOT involved here.
+    '====================================================
+
     If totalRow > 8 Then
-        wsTemplate.Rows("8:" & totalRow - 1).Delete
+
+        wsTemplate.Rows( _
+            "8:" & totalRow - 1).Delete
+
     End If
 
-    tradeCount = endRow - startRow + 1
 
-    '==============================
-    'Copy and INSERT copied cells
-    '(Keeps formatting from source)
-    '==============================
-    wsData.Range("A" & startRow & ":S" & endRow).Copy
+    '====================================================
+    ' NUMBER OF NEW TRADES
+    '====================================================
 
-    wsTemplate.Range("A8").Insert Shift:=xlDown
+    tradeCount = _
+        endRow - startRow + 1
+
+
+    '====================================================
+    ' COPY / INSERT NEW TRADE ROWS
+    '====================================================
+
+    wsData.Range( _
+        "A" & startRow & _
+        ":S" & endRow).Copy
+
+    wsTemplate.Range("A8").Insert _
+        Shift:=xlDown
 
     Application.CutCopyMode = False
 
-    '==============================
-    'Find Total before GST again
-    '==============================
-    Set totalCell = wsTemplate.Cells.Find( _
-        What:="Total before GST", _
-        LookIn:=xlValues, _
-        LookAt:=xlWhole)
-        
 
-    If Not totalCell Is Nothing Then
+    '====================================================
+    ' FIND FIRST TOTAL AGAIN
+    '
+    ' Rows have moved after inserting the new trades.
+    '====================================================
 
-        totalCell.Offset(0, 4).Formula = _
-            "=SUM(S8:S" & tradeCount + 7 & ")"
+    Set totalCell = Nothing
+
+    Set totalCell = _
+        wsTemplate.Cells.Find( _
+            What:="Total before GST", _
+            After:=wsTemplate.Cells( _
+                wsTemplate.Rows.Count, _
+                wsTemplate.Columns.Count), _
+            LookIn:=xlValues, _
+            LookAt:=xlWhole, _
+            SearchOrder:=xlByRows, _
+            SearchDirection:=xlNext, _
+            MatchCase:=False)
+
+
+    If totalCell Is Nothing Then
+
+        MsgBox _
+            "Cannot find 'Total before GST' after inserting trades." & _
+            vbCrLf & vbCrLf & _
+            wsTemplate.name, _
+            vbCritical
+
+        Exit Sub
 
     End If
 
+
+    firstTotalAddress = _
+        totalCell.Address
+
+
+    '====================================================
+    ' UPDATE TOTAL FORMULAS
+    '
+    ' Total Count = 1
+    '   first Total only
+    '
+    ' Total Count = 2
+    '   first Total + next Total
+    '====================================================
+
+    For totalIndex = 1 To totalCount
+
+        '4 columns right of "Total before GST"
+        totalCell.Offset(0, 4).Formula = _
+            "=SUM(S8:S" & _
+            (tradeCount + 7) & _
+            ")"
+
+
+        '================================================
+        ' FIND NEXT TOTAL IF REQUIRED
+        '================================================
+
+        If totalIndex < totalCount Then
+
+            Set nextTotalCell = _
+                wsTemplate.Cells.Find( _
+                    What:="Total before GST", _
+                    After:=totalCell, _
+                    LookIn:=xlValues, _
+                    LookAt:=xlWhole, _
+                    SearchOrder:=xlByRows, _
+                    SearchDirection:=xlNext, _
+                    MatchCase:=False)
+
+
+            If nextTotalCell Is Nothing Then
+
+                MsgBox _
+                    "Expected " & totalCount & _
+                    " 'Total before GST' rows for:" & _
+                    vbCrLf & vbCrLf & _
+                    clientName & _
+                    vbCrLf & vbCrLf & _
+                    "But another Total could not be found.", _
+                    vbExclamation
+
+                Exit For
+
+            End If
+
+
+            'If Find wrapped back to the first Total,
+            'there is actually no second Total.
+            If nextTotalCell.Address = _
+                firstTotalAddress Then
+
+                MsgBox _
+                    "Expected " & totalCount & _
+                    " 'Total before GST' rows for:" & _
+                    vbCrLf & vbCrLf & _
+                    clientName & _
+                    vbCrLf & vbCrLf & _
+                    "Only one Total was found.", _
+                    vbExclamation
+
+                Exit For
+
+            End If
+
+
+            Set totalCell = nextTotalCell
+
+        End If
+
+    Next totalIndex
 
 End Sub
 Private Function GetInvoiceOutputFolder() As String
@@ -410,8 +643,8 @@ Private Function GetInvoiceOutputFolder() As String
     '==============================
     'Read settings
     '==============================
-    basePath = "C:\Users\" & wsSettings.Range("A5").value & "\" & _
-               Trim(wsSettings.Range("A16").value)
+    basePath = "C:\Users\" & wsSettings.Range("A5").Value & "\" & _
+               Trim(wsSettings.Range("A16").Value)
     
     If basePath = "" Then
         MsgBox "Output folder path missing in Settings!A16"
@@ -419,12 +652,12 @@ Private Function GetInvoiceOutputFolder() As String
     End If
     
     
-    If Not IsDate(wsSettings.Range("B2").value) Then
+    If Not IsDate(wsSettings.Range("B2").Value) Then
         MsgBox "Invalid invoice date"
         Exit Function
     End If
     
-    invoiceDate = wsSettings.Range("B2").value
+    invoiceDate = wsSettings.Range("B2").Value
     
     
     '==============================
@@ -475,6 +708,12 @@ Private Sub GenerateExcelExport( _
     Dim r As Long
     Dim lastClientRow As Long
 
+    Dim includeLots As Boolean
+    Dim lotValues As Variant
+    Dim createdLotsFile As Boolean
+    Dim savedLotsFile As Boolean
+    Dim lotsErrNumber As Long
+    Dim lotsErrText As String
     Dim exportExcel As Boolean
     Dim shortName As String
 
@@ -501,12 +740,13 @@ Private Sub GenerateExcelExport( _
 
     For r = 2 To lastClientRow
 
-        If StrComp(Trim(clientSettingWS.Cells(r, "A").value), _
+        If StrComp(Trim(clientSettingWS.Cells(r, "A").Value), _
                    Trim(clientName), _
                    vbTextCompare) = 0 Then
 
-            exportExcel = (clientSettingWS.Cells(r, "B").value = True)
-            shortName = Trim(clientSettingWS.Cells(r, "C").value)
+            exportExcel = (clientSettingWS.Cells(r, "B").Value = True)
+                includeLots = InvoiceLotsFlag(clientSettingWS.Cells(r, "H").Value2)
+            shortName = Trim(clientSettingWS.Cells(r, "C").Value)
 
             Exit For
 
@@ -530,8 +770,8 @@ Private Sub GenerateExcelExport( _
     'Template path
     '==============================
     templatePath = "C:\Users\" & _
-                   Trim(settingsWS.Range("A5").value) & "\" & _
-                   Trim(settingsWS.Range("A13").value)
+                   Trim(settingsWS.Range("A5").Value) & "\" & _
+                   Trim(settingsWS.Range("A13").Value)
 
     If Dir(templatePath) = "" Then
         Err.Raise vbObjectError + 1000, , _
@@ -561,7 +801,9 @@ Private Sub GenerateExcelExport( _
     '==============================
     'Copy template
     '==============================
+    If includeLots Then lotValues = GetInvoiceLotValues(wsData, startRow, endRow)
     FileCopy templatePath, newFile
+    createdLotsFile = includeLots
 
     '==============================
     'Open copied workbook
@@ -573,10 +815,10 @@ Private Sub GenerateExcelExport( _
     '==============================
     'Rename sheet
     '==============================
-    sheetName = Format(settingsWS.Range("B2").value, "mmmm yyyy")
+    sheetName = Format(settingsWS.Range("B2").Value, "mmmm yyyy")
 
     On Error Resume Next
-    exportWS.Name = sheetName
+    exportWS.name = sheetName
     Err.Clear
     On Error GoTo ErrorHandler
 
@@ -590,8 +832,10 @@ Private Sub GenerateExcelExport( _
     '==============================
     rowCount = endRow - startRow + 1
 
-    exportWS.Range("A2:S" & rowCount + 1).value = _
-        wsData.Range("A" & startRow & ":S" & endRow).value
+    exportWS.Range("A2:S" & rowCount + 1).Value = _
+        wsData.Range("A" & startRow & ":S" & endRow).Value
+
+    If includeLots Then AppendInvoiceLots exportWS, lotValues, 20
     
     '==============================
     'Ensure calculations are complete
@@ -606,6 +850,7 @@ Private Sub GenerateExcelExport( _
     'Save
     '==============================
     exportWB.Save
+    savedLotsFile = includeLots
     exportWB.Close SaveChanges:=False
     Set exportWB = Nothing
     
@@ -622,6 +867,8 @@ CleanExit:
 
 ErrorHandler:
 
+    lotsErrNumber = Err.Number
+    lotsErrText = Err.description
     On Error Resume Next
 
     If Not exportWB Is Nothing Then
@@ -629,14 +876,48 @@ ErrorHandler:
         Set exportWB = Nothing
     End If
 
+    If createdLotsFile And Not savedLotsFile Then Kill newFile
+
     MsgBox _
         "GenerateExcelExport failed." & vbCrLf & vbCrLf & _
         "Client : " & clientName & vbCrLf & _
         "Invoice : " & invoiceRef & vbCrLf & vbCrLf & _
-        "Error " & Err.Number & vbCrLf & _
-        Err.Description, _
+        "Error " & lotsErrNumber & vbCrLf & _
+        lotsErrText, _
         vbCritical
 
     Resume CleanExit
 
 End Sub
+
+
+Private Function NormalizeClientName( _
+    ByVal text As String) As String
+
+    'Replace hidden non-breaking spaces
+    text = Replace(text, ChrW(160), " ")
+
+    'Remove tabs
+    text = Replace(text, vbTab, " ")
+
+    'Trim outside spaces
+    text = Trim(text)
+
+    'Collapse double spaces
+    Do While InStr(text, "  ") > 0
+
+        text = Replace(text, "  ", " ")
+
+    Loop
+
+    NormalizeClientName = text
+
+End Function
+Public Sub ExportGSTTradeOnly(ByVal wsClientSetting As Worksheet, _
+    ByVal clientName As String, ByVal invoiceRef As String, _
+    ByVal wsData As Worksheet, ByVal startRow As Long, ByVal endRow As Long)
+
+    GenerateExcelExport wsClientSetting, clientName, invoiceRef, wsData, startRow, endRow
+
+End Sub
+

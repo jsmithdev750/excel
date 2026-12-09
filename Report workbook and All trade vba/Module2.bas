@@ -1,4 +1,3 @@
-Attribute VB_Name = "Module2"
 Option Explicit
 
 ' V2: REPLACE the previous Month_End_Curve_Update module only.
@@ -186,6 +185,7 @@ Cleanup:
     Application.StatusBar = oldStatus
     mcBusy = False
     On Error GoTo 0
+    If Not Failed Then ReportBuildStageOK = True
     If Failed Then MsgBox msg, vbExclamation Else MsgBox msg, vbInformation
 End Sub
 

@@ -1,138 +1,107 @@
-# Monthly Report Workbook — User Guide
+# Generate Monthly Report — Setup and usage
 
-**Workbook:** `Report and trade workbook vba.xlsm`  
-**Platform:** Windows desktop Excel (macro-enabled workbook)
+**Host:** `Report and trade workbook vba.xlsm` (Windows desktop Excel 365)
 
-## 1. First-time setup / regenerate buttons
+## 1. Install the new module
 
-Only required when setting up the workbook or when buttons are missing or broken.
+Back up the working XLSM. Press Alt+F11, select the VBA project of the XLSM, and use File > Import File to import `Generate_Monthly_Report.bas`. Alternatively, create a new standard module and paste the entire `Generate_Monthly_Report.txt` file. Use one method only. The existing four modules must remain installed.
 
-1. Open the `.xlsm` workbook and allow macros in accordance with company security policy.
-2. Press **Alt + F8**. Set **Macros in** to **This Workbook**.
-3. Run the following macros individually, in order:
+## 2. Add the three success hooks (required for the master button)
 
-| Order | Macro | Purpose |
-|---|---|---|
-| 1 | `InstallJEPXRefreshButton` | Install Refresh All Queries button and fix JEPX formulas |
-| 2 | `InstallMonthEndCurveButton` | Install Update Month-End Curves button |
-| 3 | `InstallEEXTradeTapeButton` | Install Download & Import EEX button |
+The existing procedures catch their own errors and return normally to their caller. The master button must know whether each stage really succeeded. Add only these lines in the existing modules. Do not replace the conversion logic or the existing refresh procedures.
 
-4. Return to the `Setting` worksheet and confirm all three buttons appear.
-5. Save the workbook as `.xlsm`.
+### Module1 — RefreshReportQueries
 
-Do not run the installation macros every month unless a button needs repairing.
+Find the success branch at the bottom of `RefreshReportQueries` (not the installer). Add `ReportBuildStageOK = True` in its `Else` branch, immediately before the success message:
 
-## 2. Monthly operating procedure
-
-1. Make a backup of the report workbook.
-2. In `Setting!A2`, enter the last calendar day of the completed reporting month (e.g. `30/11/2026`). Confirm `A3` shows the same date.
-3. Check the Windows username in `B5` and confirm the source files in `A5:A7` are accessible and synced locally.
-4. Log in to [EEX Touchpoint TradeTape](https://www.eexgrouptouchpoint.com/tradingtools/tradetape) using the Windows default browser and the browser profile used for downloads.
-5. Click **Refresh All Queries**. Wait for completion and check for query errors.
-6. Click **Update Month-End Curves**. Check the previous/current month labels and prices.
-7. Click **Download & Import EEX**. Allow the CSV to download, then confirm the import of the full month's trades.
-8. Verify the JEPX results, curves, EEX trading volumes and charts. Save the workbook before distributing the report.
-
-Run each button separately and allow it to finish before starting the next. If a step fails, resolve it before publishing the report.
-
-## 3. Settings reference
-
-| Cell | Purpose | Maintenance |
-|---|---|---|
-| A2 | Report date override | Enter the completed month's last day |
-| B2 | Today's date | Automatic |
-| A3 | Effective report date | Formula; do not overwrite |
-| B5 | Windows username | Update when moving to another user's PC |
-| A5 | Japan Spot Market Trading Results v8 workbook path | Check source file/version |
-| A6 | FIZZ Curve Master workbook path | Update when rolling to a new annual file |
-| A7 | MarketShare_Calc_Master V7 workbook path | Check source file/version |
-| H column | EEX peak holiday calendar | Maintain when required |
-
-## 4. What the buttons do
-
-| Button | Macro | Output |
-|---|---|---|
-| Refresh All Queries | `RefreshReportQueries` | Refreshes Power Queries and JEPX daily/monthly calculations; updates Vanir and Bilateral volumes (columns D and E) |
-| Update Month-End Curves | `UpdateMonthEndCurves` | Reads the latest available full-format EOD curve for the reporting month and previous month; updates Tokyo, Kansai and Chubu curves and charts |
-| Download & Import EEX | `ImportEEXTradeTape` | Opens the filtered EEX export URL in the default browser; imports the CSV and converts lots to MWh; updates column C and the contract breakdown |
-
-### Month-end curve source
-
-Root folder:
-
-```text
-C:\Users\<username>\Vanir Global Markets Pte Ltd\Vanir Team - Energy\Data and Models\Report Models_Current\Vanir EEX JPN Curves
+```vb
+If failed Then
+    MsgBox message, vbExclamation
+Else
+    ReportBuildStageOK = True
+    MsgBox message, vbInformation
+End If
 ```
 
-The macro searches `Vanir JPN Curve Archive YYYY`, including the `MMYYYY` monthly subfolder and daily Excel files directly in the archive. It uses the latest available date in the filename for each month, excluding `NEW FORMAT` files. The report keeps 36 monthly, 17 quarterly, 8 seasonal and 4 fiscal-year contracts. Contracts without a comparable previous-month price should not be interpreted as zero-price movements.
+Keep your existing call to `UpdateEEXTradingVolumesAfterRefresh` before recalculating report formulas. If it is absent, add it directly before `Application.StatusBar = "Recalculating report formulas..."`. Do not add a duplicate call.
 
-### EEX TradeTape download and conversion
+### Module2 — UpdateMonthEndCurves
 
-- The selected month comes from `Setting!A3`.
-- The export URL uses the first and last calendar days, Owner = Exchange and AssetClasses = Japan Power.
-- The browser must already be authenticated; VBA does not store EEX credentials.
-- The macro looks for a new `tradetape.csv` (including browser-numbered copies) in Windows Downloads, for up to 60 seconds. Manual import is available if detection fails.
-- It validates dates, filters Complete and Japan Power, and reuses the embedded `Convert` worksheet's existing formulas and multipliers.
-- Only the selected month's total in `EEX Trading Volumes` column C is replaced. The external All Trades Workbook and its pivot tables are not updated.
+At the end of `UpdateMonthEndCurves`, find the line:
 
-## 5. Recovery macros (Alt + F8)
+```vb
+If failed Then MsgBox msg, vbExclamation Else MsgBox msg, vbInformation
+```
 
-| Issue | Macro to run |
-|---|---|
-| Refresh button missing | `InstallJEPXRefreshButton` |
-| Curve button missing | `InstallMonthEndCurveButton` |
-| EEX import button missing | `InstallEEXTradeTapeButton` |
-| JEPX formulas incorrect | `FixJEPXDailyAverage` |
-| Queries need refreshing | `RefreshReportQueries` |
-| Curves need updating | `UpdateMonthEndCurves` |
-| Vanir/Bilateral volumes missing | `UpdateEEXTradingVolumes` |
-| EEX download fails | `ImportEEXTradeTapeManual` (download the full monthly CSV first) |
-| Retry EEX automatic download | `ImportEEXTradeTape` |
+Insert the following single line immediately above it:
 
-`UpdateEEXTradingVolumesAfterRefresh` is a supporting macro normally called by the refresh process.
+```vb
+If Not failed Then ReportBuildStageOK = True
+```
 
-## 6. VBA modules and troubleshooting
+### modEEXTradeTape — TTImportCore
 
-| Module | Responsibility |
-|---|---|
-| `Module1` | JEPX and Power Query refresh |
-| `Module2` | Month-end curves |
-| `Module3` | Vanir and Bilateral trading volumes |
-| `modEEXTradeTape` | EEX download, validation and conversion |
+In `TTImportCore`, find `complete = True` near the end of the successful import, immediately after `rpt.Calculate`. Insert one line after it:
 
-**Macro missing / cannot run:** Confirm the workbook is `.xlsm`, macros are permitted, and the code is in a standard module in the correct workbook. Press Alt + F11, then Debug > Compile VBAProject. Repair any compile error before reinstalling the relevant button. Do not import duplicate modules.
+```vb
+rpt.Calculate
+complete = True
+ReportBuildStageOK = True
+```
 
-**Power Query file not found:** Check `Setting!B5` and the paths in `A5:A7`. Ensure the company folders and files are locally available. Check Data > Queries & Connections for errors.
+The public flag is declared in the new module; do not declare it again in the other modules. These additions let the master macro stop on failures or cancellation. They do not change standalone macro behaviour.
 
-**Curve file not found:** Check both months' archive folders, including the previous year for January. Ensure full-format files are present.
+## 3. Generate the new button
 
-**EEX CSV not detected:** Check login in the default browser and the Downloads location. If needed, manually export the entire month (Japan Power, Exchange), then run `ImportEEXTradeTapeManual` and select that CSV. Do not select an old or partial export.
+1. In the VBA editor, Debug > Compile VBAProject. Fix any compile errors before proceeding.
+2. Press Alt+F8 and run `InstallGenerateMonthlyReportButton`.
+3. The new button appears near Setting!D15. The installer adds a label in A12 and a configurable folder path in A13, without replacing an existing nonblank A13.
+4. Save the XLSM.
 
-**Subscript out of range:** Check worksheet names, particularly `Setting`, `Convert`, `Mkt Share`, `EEX Trading Volumes`, `TBL_KBL Curves` and `JEPX D avg`.
+To regenerate just the new button, rerun `InstallGenerateMonthlyReportButton`. The other three installers remain unchanged.
 
-**Conversion error / missing multiplier:** Inspect `Convert!P:AC` and lookup table `AG:AJ`. Do not enter zero to suppress a conversion error. Confirm any new multiplier against the correct contract specification before updating the lookup table.
+## 4. Settings and filenames
 
-**Formulas not recalculating:** Check Formulas > Calculation Options > Automatic and press Ctrl + Alt + F9. Recheck the report afterwards.
+- A2: last calendar day of the completed reporting month; A3 should resolve to the same date.
+- B5: Windows username.
+- A13: report folder. The default is `C:\Users\<username>\Vanir Global Markets Pte Ltd\Vanir Team - Energy\Data and Models\Report Models_Current\Reports\JW Morning Commentaries`. Replace the formula with a different folder path if required.
+- Files must use the exact naming pattern `Report workbook MMM YYYY.xlsx` in A13, e.g. `Report workbook Oct 2026.xlsx` and `Report workbook Nov 2026.xlsx`. The module looks for the immediately previous calendar month, including December across a year boundary. It does not search arbitrary nested folders or choose among multiple variants.
+- Close the previous report before running. The macro refuses to overwrite an existing output. For a test, use a separate folder containing a copy of the actual previous-month file, with no current-month file present. Do not simply rename the November sample to October: the previous report's A3 contract must be correct.
 
-## 7. November 2026 reference test
+## 5. Monthly use
 
-Saved values in the current workbook, for checking after a repair:
+1. Set A2 and check A3, B5 and A13. Ensure query/curve sources are accessible and login to EEX in the default browser.
+2. Click **Generate Monthly Report**. Confirm the selected month and source. Existing refresh/curve/import messages will still appear. Confirm that Power Queries completed without errors and confirm the full monthly TradeTape import.
+3. The master calls `RefreshReportQueries`, `UpdateMonthEndCurves`, and `ImportEEXTradeTape` in order. It checks stage success and validates the source date headers, 48 half-hour prices for every day, nine daily-average series, monthly averages, and TradeTape/market-share totals.
+4. The previous report opens read-only. The macro transfers only mapped values, recalculates, adjusts the relevant charts and saves a temporary copy which is moved to the new filename without overwrite. The original is closed without saving. The new report is saved in A13, not automatically opened or distributed.
+5. Open the new workbook and review the results, including unchanged sheets, before distribution. Save your automation XLSM separately to retain the newly refreshed source data.
 
-| Cell in EEX Trading Volumes | Description | Expected |
-|---|---|---:|
-| C64 | Total EEX MWh | 24,513,000 |
-| D64 | Vanir MWh | 7,118,628 |
-| E64 | Bilateral MWh | 1,193,784 |
-| F64 | EEX excluding Bilateral (C - E) | 23,319,216 |
-| G64 | Vanir market share (D / F) | 30.53% |
+## 6. Exact transfer scope (based on the November sample)
 
-## 8. Maintenance and backup
+| Target worksheet | Input ranges | Preserved |
+|---|---|---|
+| TBL_KBL Curves | B2:C2, J2:K2, R2:S2; A3:C69, I3:K69, Q3:S69 (skip rows 56 and 65) | Formula-based contract labels, price-change and +/- formulas, formatting and existing 24 curve charts |
+| JEPX | B2:AF49, B54:AF101, B106:AF153 | Date-header formulas/spills, row labels and chart layout; unused days cleared from data blocks |
+| JEPX D avg | B2:AF10, AG4, AH6:AJ14 | Date-header spill formula, area labels, formatting; unused days cleared |
+| EEX Trading Volumes | C:E for the selected month matched by B6:B65 | Historical rows and formulas for excluding bilateral, share, Y/Y and other calculations |
 
-- **January 2027:** Extend the monthly trading volumes table and the relevant VBA month lookup ranges beyond `B6:B65`. Check formulas and chart ranges as well.
-- Update the FIZZ master path and other source paths when their file versions change.
-- Maintain the EEX peak holiday calendar for future years (extend for 2028 onward).
-- Maintain the converter lookup table when new delivery contracts appear.
-- Before modifying VBA, save a separate backup of the working `.xlsm` and optionally export each VBA module (Alt + F11 > right-click module > Export File).
-- Do not save the workbook as `.xlsx`, which removes its VBA project.
+Every mapped destination cell is checked for a formula, an array formula or a dynamic-array spill. Protected cells are skipped and checked against refreshed values after recalculation; a mismatch aborts the save. Source formulas are not copied into the final XLSX. No whole-sheet paste takes place. This is formula preservation, not correction of existing formulas.
 
-**Scope:** This guide documents the current monthly workflow. The workbook's saved button assignments and November reference figures have been checked; live Excel queries and browser downloads have not been rerun as part of preparing this guide.
+Charts: the three regional JEPX trading-period charts are resized to the month length and retitled. The new code uses all 48 periods per day (the November sample's Tokyo chart omitted the third period). The nine-series JEPX daily-average chart uses the actual month length. The EEX monthly chart extends through the selected month's row. The curve charts use the existing linked inputs and retain their template ranges. Other charts and worksheet formulas are not rewritten.
+
+## 7. Recovery
+
+- Missing new button: run `InstallGenerateMonthlyReportButton`.
+- If a stage fails: resolve the existing error, run its original button, then complete any remaining refresh stages. Run `CloneMonthlyReportOnly` after verifying all three steps completed successfully for the same month. This recovery macro validates current saved source values but cannot prove same-month data freshness; only use it after a successful refresh. It does not require the three hooks to be set to True.
+- EEX auto-download fails: download the full monthly Japan Power export, run `ImportEEXTradeTapeManual`, verify the total, then use `CloneMonthlyReportOnly` after the other refresh steps succeed.
+- Formula mismatch: inspect the named template cell. Correct the template deliberately if necessary; the VBA will not overwrite it.
+- Existing output: move the previous generated file to a backup location if you intentionally want to generate it again; do not overwrite published reports.
+- A report-generation failure can leave updated data in the automation workbook; the previous report file stays unchanged.
+
+## 8. Validation and limits
+
+November reference: EEX 24,513,000 MWh, Vanir 7,118,628 MWh, Bilateral 1,193,784 MWh. Tokyo Base/Peak/Off-Peak approximately 31.94 / 34.62 / 30.69.
+
+The workbook has no automated sources for Brent, TTF, freight (`Sheet1`), Storage, Coal, USDJPY, or TOCOM in column J. These are carried forward, not refreshed. Existing external links are retained, not updated. Review all these sections manually. The older quarterly/annual formulas in the sample use fixed historical ranges; they are preserved and may need separate maintenance. Existing change formulas can treat missing prior prices as zero; they are preserved rather than silently changed. The current monthly volume ranges B6:B65 end in December 2026, so extend both existing automation and this module before generating January 2027.
+
+Static cell/range and chart mapping checked against the supplied November XLSX and latest XLSM. Actual October template, company folder, live queries and Windows Excel VBA execution are not available here. Test on a copy before producing a live report. No changes were made to the original XLSM or XLSX files.

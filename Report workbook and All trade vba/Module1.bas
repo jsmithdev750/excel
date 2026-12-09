@@ -1,4 +1,3 @@
-Attribute VB_Name = "Module1"
 Option Explicit
 
 Private mRefreshing As Boolean
@@ -143,6 +142,7 @@ Cleanup:
     If Failed Then
         MsgBox message, vbExclamation
     Else
+        ReportBuildStageOK = True
         MsgBox message, vbInformation
     End If
 End Sub

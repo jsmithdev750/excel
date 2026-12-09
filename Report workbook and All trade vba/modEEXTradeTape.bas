@@ -1,4 +1,3 @@
-Attribute VB_Name = "modEEXTradeTape"
 Option Explicit
 
 ' Windows desktop Excel (32-bit or 64-bit, VBA7).
@@ -210,6 +209,7 @@ Private Sub TTImportCore(ByVal autoDownload As Boolean)
     rpt.Cells(outRow, "C").Value2 = total
     rpt.Calculate
     complete = True
+    ReportBuildStageOK = True
     msg = Format(startDate, "mmmm yyyy") & " updated: " & Format(total, "#,##0.##") & " MWh" & vbCrLf & _
           "Completed trades: " & Format(n, "#,##0") & vbCrLf & "Report cell: C" & outRow & vbCrLf & "Breakdown: Convert!AM2:AS2"
     GoTo Cleanup

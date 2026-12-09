@@ -110,8 +110,16 @@ Private Sub MRRun(ByVal refreshFirst As Boolean)
     Set checks = New Collection
     stepName = "Transfer values without replacing formulas"
     MRTransfer out, firstDay, days, srcRow, dstRow, checks
+    stepName = "Apply report formats and restore missing EEX formulas"
+    MRRestoreReportLayout out, dstRow
+    stepName = "Roll JEPX date headers"
+    Application.CalculateFullRebuild
+    MRRollDateHeaders out, firstDay, days
     Application.CalculateFull
+    stepName = "Validate preserved formulas"
     MRCheckPreserved checks
+    stepName = "Validate EEX derived formulas"
+    MRValidateEEXDerived out, dstRow
     stepName = "Roll charts"
     MRCharts out, firstDay, days, dstRow
     Application.CalculateFull
@@ -129,7 +137,7 @@ Private Sub MRRun(ByVal refreshFirst As Boolean)
     tempPath = vbNullString
     saved = True
     msg = "Created: " & dstPath & vbCrLf & vbCrLf & _
-        "Updated: curves, JEPX, daily averages, EEX C:E and related charts." & vbCrLf & _
+        "Updated: curves, JEPX, daily averages, EEX C:G and related charts." & vbCrLf & _
         "REVIEW before distribution: Brent, TTF, freight, Storage, Coal, USDJPY, TOCOM and older summary formulas were not refreshed." & vbCrLf & _
         "Existing curve change formulas were preserved; missing previous marks may appear as zero-price comparisons."
     GoTo CleanUp
@@ -259,7 +267,7 @@ Private Sub MRValidateSource(ByVal d As Date, ByVal days As Long, ByVal rowNum A
        Abs(CDbl(q.Range("C2").Value2) - CDbl(tr.Cells(rowNum, 5).Value2)) > 0.01 Then MRFail "Market Share query totals do not match report D:E."
 End Sub
 
-' The only routine that writes report cells. Formula, array, and spill cells are never overwritten.
+' Value transfer routine. Formula, array, and spill cells are never overwritten here.
 ' If a formula is skipped, its calculated value must match the source after calculation.
 Private Sub MRPut(ByVal dest As Range, ByVal v As Variant, ByVal checks As Collection)
     Dim isProtected As Boolean, spill As Variant, item As Collection
@@ -354,6 +362,197 @@ Private Sub MRTransfer(ByVal out As Workbook, ByVal d As Date, ByVal days As Lon
     Next c
 End Sub
 
+
+
+' V3: fix only the specified curve number formats and current-month EEX derived cells.
+' No copying of styles from the automation workbook; all other template styles remain.
+Private Sub MRRestoreReportLayout(ByVal out As Workbook, ByVal dstRow As Long)
+    Dim ws As Worksheet, c As Range, block As Variant, section As Variant, bounds As Variant
+    Dim accounting As String, wholeAccounting As String
+    ' Exact symbol-free Accounting, 2 decimals, from the approved November template.
+    accounting = "_-* #,##0.00_-;\-* #,##0.00_-;_-* ""-""??_-;_-@_-"
+    Set ws = out.Worksheets("TBL_KBL Curves")
+    For Each block In Array(4, 12, 20)
+        For Each section In Array("3:55", "57:64", "66:69")
+            bounds = Split(CStr(section), ":")
+            ws.Range(ws.Cells(CLng(bounds(0)), CLng(block)), _
+                     ws.Cells(CLng(bounds(1)), CLng(block) + 2)).NumberFormat = accounting
+        Next section
+    Next block
+
+    Set ws = out.Worksheets("EEX Trading Volumes")
+    ' F and G are derived, never imported from the source workbook. If the template
+    ' has a formula, including an array/spill formula, do not replace it.
+    Set c = ws.Cells(dstRow, 6)
+    If Not MRHeaderProtected(c) Then
+        If c.MergeCells Then MRFail "Unexpected merged EEX formula cell: " & c.Address(False, False)
+        c.FormulaR1C1 = "=RC[-3]-RC[-1]"
+    End If
+    wholeAccounting = "_(* #,##0_);_(* \(#,##0\);_(* ""-""??_);_(@_)"
+    c.NumberFormat = wholeAccounting
+    Set c = ws.Cells(dstRow, 7)
+    If Not MRHeaderProtected(c) Then
+        If c.MergeCells Then MRFail "Unexpected merged EEX formula cell: " & c.Address(False, False)
+        c.FormulaR1C1 = "=IFERROR(RC[-3]/RC[-1],"""")"
+    End If
+End Sub
+
+' Recalculate before saving and verify both derived results against the local C:E.
+' Existing incompatible formulas are reported, not silently replaced.
+Private Sub MRValidateEEXDerived(ByVal out As Workbook, ByVal dstRow As Long)
+    Dim ws As Worksheet, expectedF As Double, expectedG As Double
+    Set ws = out.Worksheets("EEX Trading Volumes")
+    MRNumeric ws.Cells(dstRow, 3)
+    MRNumeric ws.Cells(dstRow, 4)
+    MRNumeric ws.Cells(dstRow, 5)
+    MRNumeric ws.Cells(dstRow, 6)
+    MRNumeric ws.Cells(dstRow, 7)
+    expectedF = CDbl(ws.Cells(dstRow, 3).Value2) - CDbl(ws.Cells(dstRow, 5).Value2)
+    If expectedF <= 0 Then MRFail "EEX excluding bilateral volume must be positive."
+    expectedG = CDbl(ws.Cells(dstRow, 4).Value2) / expectedF
+    If Abs(CDbl(ws.Cells(dstRow, 6).Value2) - expectedF) > 0.01 Then _
+        MRFail "Existing EEX formula does not equal C-E at F" & dstRow & ". Review template."
+    If Abs(CDbl(ws.Cells(dstRow, 7).Value2) - expectedG) > 0.000001 Then _
+        MRFail "Existing EEX market share formula does not equal D/F at G" & dstRow & ". Review template."
+End Sub
+
+' Preserve the existing formulas if they roll correctly. Only the four known
+' JEPX date-header blocks may be repaired, and replacing a formula requires
+' explicit approval. The original report is opened read-only throughout.
+Private Sub MRRollDateHeaders(ByVal out As Workbook, ByVal d As Date, ByVal days As Long)
+    Dim ws As Worksheet, rr As Variant
+    Set ws = out.Worksheets("JEPX")
+    For Each rr In Array(1, 53, 105)
+        MRRollOneHeader ws, CLng(rr), d, days
+    Next rr
+    Set ws = out.Worksheets("JEPX D avg")
+    MRRollOneHeader ws, 1, d, days
+End Sub
+
+Private Function MRHeaderProtected(ByVal c As Range) As Boolean
+    MRHeaderProtected = c.HasFormula Or c.HasArray
+    If c.HasSpill Then MRHeaderProtected = True
+End Function
+
+Private Function MRHeaderCellOK(ByVal c As Range, ByVal d As Date, ByVal dayIndex As Long, ByVal days As Long) As Boolean
+    Dim v As Variant
+    v = c.Value2
+    If IsError(v) Then Exit Function
+    If dayIndex <= days Then
+        If IsNumeric(v) And Not MRBlank(v) Then
+            MRHeaderCellOK = (CDbl(v) = CDbl(d) + dayIndex - 1)
+        End If
+    Else
+        If MRBlank(v) Then
+            MRHeaderCellOK = True
+        ElseIf IsNumeric(v) Then
+            ' Older linked date headers may return 0 outside the month.
+            MRHeaderCellOK = (CDbl(v) = 0)
+        End If
+    End If
+End Function
+
+Private Function MRBadHeader(ByVal block As Range, ByVal d As Date, ByVal days As Long) As String
+    Dim c As Range, i As Long
+    For Each c In block.Cells
+        i = i + 1
+        If Not MRHeaderCellOK(c, d, i, days) Then
+            MRBadHeader = c.Parent.Name & "!" & c.Address(False, False) & _
+                " (found: " & c.Text & "; expected: "
+            If i <= days Then
+                MRBadHeader = MRBadHeader & Format$(DateAdd("d", i - 1, d), "dd-mmm-yyyy") & ")"
+            Else
+                MRBadHeader = MRBadHeader & "blank outside selected month)"
+            End If
+            Exit Function
+        End If
+    Next c
+End Function
+
+Private Sub MRRollOneHeader(ByVal ws As Worksheet, ByVal rr As Long, ByVal d As Date, ByVal days As Long)
+    Dim block As Range, c As Range, ar As Range, parent As Range, inside As Range
+    Dim v As Variant, seq As Boolean, bad As String, i As Long
+    Set block = ws.Range(ws.Cells(rr, 2), ws.Cells(rr, 32))
+    ws.Calculate
+    bad = MRBadHeader(block, d, days)
+    If Len(bad) = 0 Then Exit Sub
+
+    ' If the first cell is a SEQUENCE formula, do not fill its spill area with
+    ' constants. Clear stale date constants only, to unblock an expanding spill.
+    If block.Cells(1, 1).HasFormula Then
+        seq = (InStr(1, CStr(block.Cells(1, 1).Formula2), "SEQUENCE(", vbTextCompare) > 0)
+    End If
+    For Each c In block.Cells
+        i = i + 1
+        If Not MRHeaderProtected(c) Then
+            v = c.Value2
+            If IsError(v) Then MRFail "Unexpected constant error in date header: " & ws.Name & "!" & c.Address(False, False)
+            If Not MRBlank(v) Then
+                If Not IsDate(v) Then
+                    If Not IsNumeric(v) Then MRFail "Unexpected non-date content in " & ws.Name & "!" & c.Address(False, False)
+                    If CDbl(v) <> 0 And (CDbl(v) < 36526 Or CDbl(v) > 73050) Then MRFail "Unexpected non-date number in " & ws.Name & "!" & c.Address(False, False)
+                End If
+            End If
+            If seq Then
+                If i > 1 And Not MRBlank(v) Then c.ClearContents
+            ElseIf Not MRHeaderCellOK(c, d, i, days) Then
+                If i <= days Then
+                    If rr = 53 Or rr = 105 Then
+                        c.Formula = "=" & ws.Cells(1, c.Column).Address(False, False)
+                    Else
+                        c.Value2 = CDbl(d) + i - 1
+                    End If
+                Else
+                    c.ClearContents
+                End If
+            End If
+        End If
+    Next c
+    Application.CalculateFullRebuild
+    bad = MRBadHeader(block, d, days)
+    If Len(bad) = 0 Then Exit Sub
+
+    ' Still wrong: the template formula itself is incompatible. Do not silently
+    ' overwrite it. Ask before repairing this date-header row only.
+    If MsgBox("The cloned report has an incompatible date header:" & vbCrLf & bad & vbCrLf & vbCrLf & _
+        "Repair ONLY " & ws.Name & "!" & block.Address(False, False) & _
+        " with a date formula linked to TBL_KBL Curves!A3?" & vbCrLf & _
+        "All price, volume and other formulas will be preserved. The previous report will remain unchanged.", _
+        vbYesNo + vbExclamation + vbDefaultButton2, "Repair report date header") <> vbYes Then
+        MRFail "Date-header repair declined: " & bad
+    End If
+
+    ' Verify that any array/spill is fully contained in this header before clearing.
+    For Each c In block.Cells
+        Set ar = Nothing
+        If c.HasSpill Then
+            Set parent = c.SpillParent
+            Set ar = parent.SpillingToRange
+        ElseIf c.HasArray Then
+            Set ar = c.CurrentArray
+        End If
+        If Not ar Is Nothing Then
+            Set inside = Application.Intersect(ar, block)
+            If inside Is Nothing Then MRFail "Date array outside header: " & ws.Name
+            If inside.Cells.CountLarge <> ar.Cells.CountLarge Then MRFail "Date array extends outside header: " & ws.Name
+        End If
+        If c.MergeCells Then MRFail "Unexpected merged date header: " & ws.Name & "!" & c.Address(False, False)
+    Next c
+    For Each c In block.Cells
+        If c.HasSpill Then
+            Set parent = c.SpillParent
+            parent.ClearContents
+        ElseIf c.HasArray Then
+            c.CurrentArray.ClearContents
+        End If
+    Next c
+    block.ClearContents
+    block.Cells(1, 1).Formula2 = "=SEQUENCE(1,DAY(EOMONTH('TBL_KBL Curves'!$A$3,0)),EOMONTH('TBL_KBL Curves'!$A$3,-1)+1,1)"
+    Application.CalculateFullRebuild
+    bad = MRBadHeader(block, d, days)
+    If Len(bad) > 0 Then MRFail "Date-header repair did not validate: " & bad
+End Sub
+
 Private Sub MRCharts(ByVal out As Workbook, ByVal d As Date, ByVal days As Long, ByVal dstRow As Long)
     Dim ws As Worksheet, co As ChartObject, ch As Chart, se As Series
     Dim start As Long, c As Long, r As Long, hits As Long, title As String, region As String
@@ -378,7 +577,7 @@ Private Sub MRCharts(ByVal out As Workbook, ByVal d As Date, ByVal days As Long,
                 Loop
                 For c = 2 To days + 1
                     MRNumeric ws.Cells(1, c)
-                    If CDbl(ws.Cells(1, c).Value2) <> CDbl(d) + c - 2 Then MRFail "Template date formula mismatch."
+                    If CDbl(ws.Cells(1, c).Value2) <> CDbl(d) + c - 2 Then MRFail "Template date formula mismatch: " & ws.Name & "!" & ws.Cells(1, c).Address(False, False)
                     Set se = ch.SeriesCollection(c - 1)
                     se.Name = "='JEPX'!" & ws.Cells(1, c).Address
                     se.XValues = ws.Range(ws.Cells(start, 1), ws.Cells(start + 47, 1))
@@ -399,7 +598,7 @@ Private Sub MRCharts(ByVal out As Workbook, ByVal d As Date, ByVal days As Long,
                 If ch.SeriesCollection.Count <> 9 Then MRFail "Expected 9 daily average series."
                 For c = 2 To days + 1
                     MRNumeric ws.Cells(1, c)
-                    If CDbl(ws.Cells(1, c).Value2) <> CDbl(d) + c - 2 Then MRFail "Template daily average date mismatch."
+                    If CDbl(ws.Cells(1, c).Value2) <> CDbl(d) + c - 2 Then MRFail "Template daily average date mismatch: " & ws.Name & "!" & ws.Cells(1, c).Address(False, False)
                 Next c
                 For r = 2 To 10
                     Set se = ch.SeriesCollection(r - 1)
